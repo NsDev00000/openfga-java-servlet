@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenFGA Servlet Application</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+        }
+        .api-section {
+            margin: 20px 0;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+        }
+        .endpoint {
+            font-family: monospace;
+            background-color: #e8e8e8;
+            padding: 5px 10px;
+            border-radius: 4px;
+            display: inline-block;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        #result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f0f0f0;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 OpenFGA Servlet Application</h1>
+        <p>TomcatとOpenFGA Java SDKを使用した認可サンプルアプリケーション</p>
+        
+        <div class="api-section">
+            <h2>API Endpoints</h2>
+            
+            <h3>1. Health Check</h3>
+            <p class="endpoint">GET /health</p>
+            <button onclick="checkHealth()">Test Health Check</button>
+            
+            <h3>2. Check Permission</h3>
+            <p class="endpoint">GET /api/check?user=user:alice&relation=owner&object=document:budget</p>
+            <button onclick="checkPermission()">Test Permission Check (Alice owns budget)</button>
+            
+            <h3>3. List Objects</h3>
+            <p class="endpoint">GET /api/list-objects?user=user:alice&relation=viewer&type=document</p>
+            <button onclick="listObjects()">Test List Objects (Alice can view)</button>
+            
+            <h3>4. Bulk Create Tuples (Performance Test)</h3>
+            <p class="endpoint">POST /api/bulk-create?count=20000&chunkSize=100</p>
+            <button onclick="bulkCreate(20000, 100)">Create 20,000 Tuples</button>
+            <button onclick="bulkCreate(1000, 50)">Create 1,000 Tuples (Quick Test)</button>
+            
+            <h3>5. Bulk Delete All Tuples</h3>
+            <p class="endpoint">POST /api/bulk-delete</p>
+            <button onclick="bulkDelete()" style="background-color: #f44336;">Delete All Tuples</button>
+        </div>
+        
+        <div class="api-section" style="border-left: 4px solid #FF9800;">
+            <h3>6. Complex Model Testing (10万桁 + 2万桁)</h3>
+            <p><strong>Step 1:</strong> Create complex model and new store</p>
+            <button onclick="createComplexModel()">Create Complex Model</button>
+            <p style="margin-top: 10px;">
+                <label>Store ID: <input type="text" id="complexStoreId" placeholder="自動入力されます" size="30" style="padding: 5px;"></label>
+            </p>
+            <p><strong>Step 2:</strong> Create 100,000 tuples (初期データ)</p>
+            <button onclick="create100kTuples()">Create 100,000 Tuples</button>
+            <p><strong>Step 3:</strong> Add 20,000 more tuples (追加データ)</p>
+            <button onclick="add20kTuples()">Add 20,000 Tuples</button>
+        </div>
+        
+        <h3>結果:</h3>
+        <div id="result">クリックしてテストを実行してください...</div>
+    </div>
+    
+    <script>
+        function displayResult(data) {
+            document.getElementById('result').textContent = JSON.stringify(data, null, 2);
+        }
+        
+        function displayError(error) {
+            document.getElementById('result').textContent = 'エラー: ' + error;
+        }
+        
+        async function checkHealth() {
+            try {
+                const response = await fetch('/openfga-app/health');
+                const data = await response.json();
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function checkPermission() {
+            try {
+                const response = await fetch('/openfga-app/api/check?user=user:alice&relation=owner&object=document:budget');
+                const data = await response.json();
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function listObjects() {
+            try {
+                const response = await fetch('/openfga-app/api/list-objects?user=user:alice&relation=viewer&type=document');
+                const data = await response.json();
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function bulkCreate(count, chunkSize) {
+            try {
+                document.getElementById('result').textContent = `Creating ${count} tuples... Please wait...`;
+                const startTime = Date.now();
+                
+                const response = await fetch(`/openfga-app/api/bulk-create?count=${count}&chunkSize=${chunkSize}`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                    const clientTime = Date.now() - startTime;
+                    data.clientTotalTimeMs = clientTime;
+                    data.note = 'clientTotalTimeMs includes network latency';
+                }
+                
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function bulkDelete() {
+            if (!confirm('本当に全てのタプルを削除しますか？')) {
+                return;
+            }
+            
+            try {
+                document.getElementById('result').textContent = 'Deleting all tuples... Please wait...';
+                const response = await fetch('/openfga-app/api/bulk-delete', {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function createComplexModel() {
+            try {
+                document.getElementById('result').textContent = 'Creating complex authorization model...';
+                const response = await fetch('/openfga-app/api/complex-model', {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                displayResult(data);
+                
+                if (data.storeId) {
+                    document.getElementById('complexStoreId').value = data.storeId;
+                }
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function create100kTuples() {
+            const storeId = document.getElementById('complexStoreId').value;
+            if (!storeId) {
+                alert('Please create a complex model first or enter Store ID');
+                return;
+            }
+            
+            try {
+                document.getElementById('result').textContent = 'Creating 100,000 tuples... これは時間がかかります...';
+                const startTime = Date.now();
+                const response = await fetch(`/openfga-app/api/bulk-create-complex?storeId=${storeId}&count=100000&chunkSize=100`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                const clientTime = Date.now() - startTime;
+                data.clientTotalTimeMs = clientTime;
+                data.note = 'clientTotalTimeMs includes network latency';
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+        
+        async function add20kTuples() {
+            const storeId = document.getElementById('complexStoreId').value;
+            if (!storeId) {
+                alert('Please create a complex model first or enter Store ID');
+                return;
+            }
+            
+            try {
+                document.getElementById('result').textContent = 'Adding 20,000 more tuples...';
+                const startTime = Date.now();
+                const response = await fetch(`/openfga-app/api/bulk-create-complex?storeId=${storeId}&count=20000&chunkSize=100`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                const clientTime = Date.now() - startTime;
+                data.clientTotalTimeMs = clientTime;
+                data.note = 'clientTotalTimeMs includes network latency';
+                displayResult(data);
+            } catch (error) {
+                displayError(error.message);
+            }
+        }
+    </script>
+</body>
+</html>
